@@ -1,0 +1,37 @@
+name: Watch for new releases
+
+# Stays running through the U.S. release window (8:20 AM-6:30 PM ET) and starts
+# "Refresh data and deploy" as soon as a release due today is out. See
+# scripts/watch-releases.ps1.
+#
+# GitHub starts scheduled runs late (often by several hours), so the watcher
+# has several start times; it only needs one of them to begin before the
+# releases. A run that starts early waits for the window, and one that finds
+# everything due today already on the site exits right away.
+on:
+  schedule:
+    - cron: '17 5,8,11,14,17 * * 1-5'   # 12:17, 3:17, 6:17, 9:17 AM, 12:17 PM ET in winter
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: write   # to start deploy.yml (and a follow-on watcher) with the workflow token
+
+concurrency:
+  group: watch
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 355
+    steps:
+      - uses: actions/checkout@v4
+      - name: Watch for releases
+        shell: pwsh
+        env:
+          FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
+          FINVIZ_API_TOKEN: ${{ secrets.FINVIZ_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          SITE_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}
+        run: ./scripts/watch-releases.ps1
