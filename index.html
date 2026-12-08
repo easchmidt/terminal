@@ -25,6 +25,8 @@
 
     <section class="tiles" id="tiles" aria-label="Key readings"></section>
 
+    <section class="news" id="news" aria-label="News"></section>
+
     <section class="section calendar" id="readings" aria-label="Recent high-impact readings"></section>
 
     <section class="section calendar" id="calendar" aria-label="Upcoming data releases"></section>
@@ -35,6 +37,7 @@
       <button type="button" class="seg" data-range="5" aria-pressed="true">5Y</button>
       <button type="button" class="seg" data-range="10">10Y</button>
       <nav class="module-nav" aria-label="Modules">
+        <a class="news" href="#news">News</a>
         <a href="#readings">Readings</a>
         <a href="#calendar">Calendar</a>
         <a class="fed" href="#module-fed">FED</a>
@@ -73,6 +76,7 @@
   <div class="tooltip" id="tooltip" role="status" aria-live="polite" hidden></div>
 
   <script src="data/data.js"></script>
+  <script src="data/news.js"></script>
   <script src="assets/app.js"></script>
 </body>
 </html>

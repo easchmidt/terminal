@@ -258,7 +258,7 @@
     const k = dayDiff(todayStr, d);
     return k === 0 ? 'Today' : k === 1 ? 'Tomorrow' : `In ${k} days`;
   }
-  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+  const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
   const RELEASES = (DATA.calendar || []).map((r) => {
     const up = (r.dates || []).filter((d) => d >= todayStr);
     // Published every business day (Treasury yields, spreads, VIX, the dollar...).
@@ -598,6 +598,151 @@
     for (const c of charts) { draw(c); if (c.tableWrap.closest('details').open) renderTable(c); }
   }
 
+  // ------------------------------------------------------------------ news
+  // Headlines from data/news.js (Finviz Elite export, refreshed by GitHub).
+  // Likes and dislikes stay in this browser (localStorage). Each vote adds to
+  // or subtracts from the weight of the story's source, tickers and title
+  // words; every headline is ranked by the summed weights of its own, so the
+  // list adapts as new headlines arrive. Disliked stories are hidden.
+  const NEWS_KEY = 'terminal-news-prefs';
+  const STOP = new Set('about above after again against also amid analyst analysts because been before being below between could during each from have here into just like make more most much news over says said share shares should some stock stocks than that their them then there these they this those through today under week what when where which while will with would year years your'.split(' '));
+  const BREAKING_MIN = 90;
+  let NEWS = window.TERMINAL_NEWS || { items: [] };
+  let showHidden = false;
+
+  function loadPrefs() {
+    try { const p = JSON.parse(localStorage.getItem(NEWS_KEY)); if (p && p.votes) return p; } catch (e) { /* none yet */ }
+    return { votes: {} };
+  }
+  function savePrefs(p) { try { localStorage.setItem(NEWS_KEY, JSON.stringify(p)); } catch (e) { /* storage unavailable */ } }
+  let prefs = loadPrefs();
+
+  function features(it) {
+    const f = [];
+    if (it.source) f.push('src:' + it.source);
+    for (const t of it.tickers || []) f.push('tk:' + t);
+    const words = (it.title || '').toLowerCase().match(/[a-z][a-z'\-]{3,}/g) || [];
+    for (const w of new Set(words)) if (!STOP.has(w)) f.push('w:' + w.replace(/'s$/, ''));
+    return f;
+  }
+  const FEATURE_WEIGHT = { src: 1.5, tk: 2, w: 1 };
+  function weights() {
+    const w = {};
+    for (const v of Object.values(prefs.votes)) for (const f of v.f) w[f] = (w[f] || 0) + v.v;
+    return w;
+  }
+  function scoreOf(it, w) {
+    let s = 0, best = null, bestV = 0;
+    for (const f of features(it)) {
+      const v = (w[f] || 0) * FEATURE_WEIGHT[f.split(':')[0]];
+      s += v;
+      if (v > bestV) { bestV = v; best = f; }
+    }
+    return { s, why: best ? best.replace(/^src:|^tk:|^w:/, '') : null };
+  }
+  function vote(id, v) {
+    const it = (NEWS.items || []).find((x) => x.id === id);
+    const cur = prefs.votes[id];
+    if (cur && cur.v === v) delete prefs.votes[id];   // clicking again undoes the vote
+    else if (it) prefs.votes[id] = { v, f: features(it), t: Date.now() };
+    // keep the most recent 1,000 votes
+    const ids = Object.keys(prefs.votes).sort((a, b) => prefs.votes[b].t - prefs.votes[a].t);
+    for (const old of ids.slice(1000)) delete prefs.votes[old];
+    savePrefs(prefs);
+    renderNews();
+  }
+  function fmtNewsTime(iso) {
+    if (!iso) return '';
+    const d = new Date(iso), now = new Date();
+    const day = (x) => x.toLocaleDateString('en-US', { timeZone: 'America/New_York' });
+    const t = d.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
+    return day(d) === day(now) ? t : `${d.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short' })} ${t}`;
+  }
+  function newsRow(it, sc) {
+    const my = prefs.votes[it.id] ? prefs.votes[it.id].v : 0;
+    const ageMin = it.time ? (Date.now() - new Date(it.time)) / 60000 : Infinity;
+    return `<li class="news-item${my < 0 ? ' is-hidden' : ''}">
+      <span class="news-time">${esc(fmtNewsTime(it.time))}${ageMin < 30 ? ' <span class="news-new">NEW</span>' : ''}</span>
+      <span class="news-main"><a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">${esc(it.title)}</a>
+        <span class="news-meta">${esc(it.source)}${(it.tickers || []).length ? ' · ' + it.tickers.slice(0, 5).map((t) => `<span class="news-tk">${esc(t)}</span>`).join(' ') : ''}${sc.s > 0 && sc.why ? ` · <span class="news-why">for you: ${esc(sc.why)}</span>` : ''}</span></span>
+      <span class="news-vote">
+        <button type="button" class="vote up" data-id="${esc(it.id)}" data-v="1" aria-pressed="${my > 0}" aria-label="More like this" title="More like this">▲</button>
+        <button type="button" class="vote down" data-id="${esc(it.id)}" data-v="-1" aria-pressed="${my < 0}" aria-label="Less like this (hides it)" title="Less like this (hides it)">▼</button>
+      </span></li>`;
+  }
+  function renderNews() {
+    const el = document.getElementById('news');
+    if (!el) return;
+    const items = NEWS.items || [];
+    const w = weights();
+    const scored = items.map((it) => ({ it, sc: scoreOf(it, w) }));
+    const visible = (x) => showHidden || !((prefs.votes[x.it.id] || {}).v < 0 || x.sc.s <= -4);
+    const hiddenCount = scored.filter((x) => !((x.it.id in prefs.votes && prefs.votes[x.it.id].v > 0)) && ((prefs.votes[x.it.id] || {}).v < 0 || x.sc.s <= -4)).length;
+    const now = Date.now();
+    const breaking = scored.filter((x) => x.it.time && now - new Date(x.it.time) < BREAKING_MIN * 60000 && visible(x))
+      .sort((a, b) => new Date(b.it.time) - new Date(a.it.time)).slice(0, 8);
+    const shown = new Set(breaking.map((x) => x.it.id));
+    const top = scored.filter((x) => !shown.has(x.it.id) && visible(x) && (!x.it.time || now - new Date(x.it.time) < 24 * 3600000))
+      .sort((a, b) => (b.sc.s - a.sc.s) || (new Date(b.it.time || 0) - new Date(a.it.time || 0))).slice(0, 15);
+    const nVotes = Object.keys(prefs.votes).length;
+    const gen = NEWS.generated ? `Headlines updated ${fmtNewsTime(NEWS.generated)} ET` : '';
+    el.innerHTML = `
+      <header class="module-head module-news"><span class="module-key">NEWS</span><h2>News</h2>
+        <p>Breaking and top headlines from Finviz, ranked for you. ▲ boosts stories like it; ▼ hides it and stories like it. ${gen ? '· ' + gen : ''}</p></header>
+      ${items.length ? `
+      <div class="news-cols">
+        <div class="news-col"><h3>Breaking <span class="news-sub">last ${BREAKING_MIN} min</span></h3>
+          ${breaking.length ? `<ul class="news-list">${breaking.map((x) => newsRow(x.it, x.sc)).join('')}</ul>` : '<p class="news-empty">Nothing new in the last 90 minutes.</p>'}</div>
+        <div class="news-col"><h3>Top today <span class="news-sub">${nVotes ? 'ranked by your votes' : 'vote to personalize'}</span></h3>
+          ${top.length ? `<ul class="news-list">${top.map((x) => newsRow(x.it, x.sc)).join('')}</ul>` : '<p class="news-empty">No headlines in the last 24 hours.</p>'}</div>
+      </div>` : '<p class="news-empty">Headlines appear after the next refresh from Finviz.</p>'}
+      <div class="news-tools">
+        <span>${nVotes} vote${nVotes === 1 ? '' : 's'} saved in this browser</span>
+        ${hiddenCount ? `<button type="button" class="ghost" data-act="hidden">${showHidden ? 'Hide' : 'Show'} hidden (${hiddenCount})</button>` : ''}
+        <button type="button" class="ghost" data-act="export">Export votes</button>
+        <button type="button" class="ghost" data-act="import">Import votes</button>
+        ${nVotes ? '<button type="button" class="ghost" data-act="reset">Reset</button>' : ''}
+        <input type="file" accept="application/json" hidden>
+      </div>`;
+  }
+  function wireNews() {
+    const el = document.getElementById('news');
+    if (!el) return;
+    el.addEventListener('click', (e) => {
+      const b = e.target.closest('button');
+      if (!b) return;
+      if (b.dataset.id) return vote(b.dataset.id, +b.dataset.v);
+      const act = b.dataset.act;
+      if (act === 'hidden') { showHidden = !showHidden; renderNews(); }
+      if (act === 'reset' && confirm('Clear all your news votes in this browser?')) { prefs = { votes: {} }; savePrefs(prefs); renderNews(); }
+      if (act === 'export') {
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(new Blob([JSON.stringify(prefs)], { type: 'application/json' }));
+        a.download = 'terminal-news-votes.json'; a.click(); URL.revokeObjectURL(a.href);
+      }
+      if (act === 'import') el.querySelector('input[type=file]').click();
+    });
+    el.addEventListener('change', async (e) => {
+      const file = e.target.files && e.target.files[0];
+      if (!file) return;
+      try {
+        const p = JSON.parse(await file.text());
+        if (!p || typeof p.votes !== 'object') throw new Error('not a votes file');
+        prefs = { votes: { ...prefs.votes, ...p.votes } }; savePrefs(prefs); renderNews();
+      } catch (err) { alert('Could not import that file: ' + err.message); }
+    });
+    // Pick up new headlines while the page stays open.
+    setInterval(async () => {
+      try {
+        const txt = await (await fetch(`data/news.js?t=${Date.now()}`, { cache: 'no-store' })).text();
+        const m = txt.match(/window\.TERMINAL_NEWS = (\{[\s\S]*\});/);
+        if (m) { const n = JSON.parse(m[1]); if (n.generated !== NEWS.generated) { NEWS = n; renderNews(); } }
+      } catch (e) { /* offline or not deployed yet */ }
+    }, 5 * 60000);
+    // Re-sort "breaking" as stories age out.
+    setInterval(renderNews, 60000);
+  }
+
   // ------------------------------------------------------------------ boot
   function render() {
     const host = document.getElementById('sections');
@@ -608,6 +753,8 @@
       p.headId = (p.series[0].get.toString().match(/'([A-Z0-9_]+)'/) || [])[1];
       p.anchor = 'panel-' + p.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     });
+    renderNews();
+    wireNews();
     renderReadings();
     renderCalendar();
     let lastModule = null;

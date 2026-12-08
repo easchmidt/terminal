@@ -13,6 +13,12 @@ and his April 2026 confirmation hearing, carry a violet `FED` tag and rule so th
 other modules are added. [METRICS.md](METRICS.md) lists each Fed metric and its data source.
 
 - **FED: Fed Watch.** Inflation, demand, labor, financial conditions, money.
+- **NEWS: News.** Breaking (last 90 minutes) and top headlines from the Finviz Elite news export
+  (`scripts/fetch-news.ps1` writes `data/news.js`). Each headline has ▲ (more like this) and ▼ (less like
+  this; hides it). Votes are kept only in your browser (localStorage), with export/import buttons to copy
+  them to another device. A vote adds to or subtracts from the weight of the story's source, tickers and
+  title words, and every headline is ranked by the weights it carries, so new headlines are ranked as they
+  arrive. An open page checks for new headlines every 5 minutes.
 - Not Fed-focus items (no tag): 30-year mortgage rate, recent high-impact readings, release calendar.
 
 To add a module: add an entry to `MODULES`, add its sections with `module: '<id>'`, add any new FRED
@@ -34,6 +40,10 @@ off-target callout: green within the near band, amber beyond it, red past the fa
   demand. It then publishes the site to GitHub Pages. Each run starts from the data the live
   site is serving, so if a download fails, the live data stays as it is. The daily run publishes
   only when the data changed.
+- `.github/workflows/news.yml` runs `scripts/watch-news.ps1` on weekdays from 7 AM to 8 PM ET. Every 5
+  minutes it pulls the Finviz news export, and when it has headlines the live site lacks, it starts the
+  deploy workflow with `news_only` (skips the economic data), at most every 15 minutes. Every deploy also
+  refreshes the news.
 - `.github/workflows/watch.yml` runs `scripts/watch-releases.ps1` on weekdays. GitHub starts
   scheduled runs hours late, so instead of timing the refresh, the watcher stays running through
   the release window (8:20 AM-6:30 PM ET). Every 2 minutes it checks whether a release due today

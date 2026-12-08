@@ -11,6 +11,10 @@ on:
         description: 'Deploy even if the data has not changed'
         type: boolean
         default: false
+      news_only:
+        description: 'Refresh only the news (keep the live economic data)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -45,10 +49,14 @@ jobs:
             echo "::warning title=live-data::Could not read the live data.js; starting from the committed copy."
             cp data/data.js live-data.js
           fi
+          if curl -fsSL --max-time 60 "${{ steps.pages.outputs.base_url }}/data/news.js" -o live-news.js              && grep -q 'window.TERMINAL_NEWS' live-news.js; then
+            cp live-news.js data/news.js
+          fi
 
       # The script only writes data.js after every required download succeeds.
       # Failures show up as annotations on the run.
       - name: Fetch latest data
+        if: ${{ !inputs.news_only }}
         shell: pwsh
         continue-on-error: true
         timeout-minutes: 15
@@ -56,6 +64,15 @@ jobs:
           FRED_API_KEY: ${{ secrets.FRED_API_KEY }}
           FINVIZ_API_TOKEN: ${{ secrets.FINVIZ_API_TOKEN }}
         run: ./scripts/fetch-data.ps1
+
+      # Finviz Elite news for the News module. Leaves news.js as it is on failure.
+      - name: Fetch news
+        shell: pwsh
+        continue-on-error: true
+        timeout-minutes: 5
+        env:
+          FINVIZ_API_TOKEN: ${{ secrets.FINVIZ_API_TOKEN }}
+        run: ./scripts/fetch-news.ps1
 
       # The scheduled run deploys only when the data changed (ignoring the
       # "generated" timestamp). Pushes and manual runs always deploy.
