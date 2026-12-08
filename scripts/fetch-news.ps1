@@ -126,10 +126,11 @@ for ($i = 0; $i -lt $want.Count; $i += 100) {
     $cP = Find-Column $names '^price$', 'price', 'last'
     if (-not $cT -or -not $cC) { throw "Unrecognized columns: $($names -join ', ')" }
     foreach ($r in $rows) {
-      $c = 0.0
-      if (-not [double]::TryParse(([string]$r.$cC) -replace '[%\s,]', '', [Globalization.NumberStyles]::Float, $inv, [ref]$c)) { continue }
-      $p = 0.0
-      $hasP = $cP -and [double]::TryParse(([string]$r.$cP) -replace '[\s,$]', '', [Globalization.NumberStyles]::Float, $inv, [ref]$p)
+      $c = 0.0; $p = 0.0
+      $cText = ([string]$r.$cC) -replace '[%\s,]', ''
+      $pText = if ($cP) { ([string]$r.$cP) -replace '[\s,$]', '' } else { '' }
+      if (-not [double]::TryParse($cText, [Globalization.NumberStyles]::Float, $inv, [ref]$c)) { continue }
+      $hasP = [double]::TryParse($pText, [Globalization.NumberStyles]::Float, $inv, [ref]$p)
       $quotes[([string]$r.$cT).Trim()] = [ordered]@{ c = [Math]::Round($c, 2); p = if ($hasP) { $p } else { $null } }
     }
     $quotesAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', $inv)
