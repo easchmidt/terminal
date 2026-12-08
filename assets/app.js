@@ -606,7 +606,7 @@
   // list adapts as new headlines arrive. Disliked stories are hidden.
   const NEWS_KEY = 'terminal-news-prefs';
   const STOP = new Set('about above after again against also amid analyst analysts because been before being below between could during each from have here into just like make more most much news over says said share shares should some stock stocks than that their them then there these they this those through today under week what when where which while will with would year years your'.split(' '));
-  const BREAKING_MIN = 90;
+  const TOP_N = 5;   // stories shown at a time
   let NEWS = window.TERMINAL_NEWS || { items: [] };
   let showHidden = false;
 
@@ -627,7 +627,7 @@
   }
   const FEATURE_WEIGHT = { src: 1.5, tk: 2, w: 1 };
   // Company press-release wires start lower (contract awards, earnings dates)
-  // and stay out of Breaking unless your votes lift them above zero.
+  // and rank below regular news unless your votes lift them.
   const PRESS_WIRE = /business ?wire|globe ?newswire|pr ?newswire|access ?wire|newmediawire|newsfile|presswire/i;
   const PRESS_START = -3;
   const isPress = (it) => PRESS_WIRE.test(it.source || '');
@@ -684,20 +684,15 @@
     const visible = (x) => showHidden || !((prefs.votes[x.it.id] || {}).v < 0 || x.sc.s <= -4);
     const hiddenCount = scored.filter((x) => !((x.it.id in prefs.votes && prefs.votes[x.it.id].v > 0)) && ((prefs.votes[x.it.id] || {}).v < 0 || x.sc.s <= -4)).length;
     const now = Date.now();
-    const breaking = scored.filter((x) => x.it.time && now - new Date(x.it.time) < BREAKING_MIN * 60000 && visible(x) && !(isPress(x.it) && x.sc.s <= 0))
-      .sort((a, b) => new Date(b.it.time) - new Date(a.it.time)).slice(0, 8);
-    const shown = new Set(breaking.map((x) => x.it.id));
-    const top = scored.filter((x) => !shown.has(x.it.id) && visible(x) && (!x.it.time || now - new Date(x.it.time) < 24 * 3600000))
-      .sort((a, b) => (b.sc.s - a.sc.s) || (new Date(b.it.time || 0) - new Date(a.it.time || 0))).slice(0, 15);
+    const top = scored.filter((x) => visible(x) && (!x.it.time || now - new Date(x.it.time) < 24 * 3600000))
+      .sort((a, b) => (b.sc.s - a.sc.s) || (new Date(b.it.time || 0) - new Date(a.it.time || 0))).slice(0, TOP_N);
     const nVotes = Object.keys(prefs.votes).length;
     const gen = NEWS.generated ? `Headlines updated ${fmtNewsTime(NEWS.generated)} ET` : '';
     el.innerHTML = `
       <header class="module-head module-news"><span class="module-key">NEWS</span><h2>News</h2>
-        <p>Breaking and top headlines from Finviz, ranked for you. ▲ boosts stories like it; ▼ hides it and stories like it. ${gen ? '· ' + gen : ''}</p></header>
+        <p>Today's top ${TOP_N} headlines from Finviz, ranked for you. ▲ boosts stories like it; ▼ hides it and stories like it. ${gen ? '· ' + gen : ''}</p></header>
       ${items.length ? `
       <div class="news-cols">
-        <div class="news-col"><h3>Breaking <span class="news-sub">last ${BREAKING_MIN} min · press releases left out</span></h3>
-          ${breaking.length ? `<ul class="news-list">${breaking.map((x) => newsRow(x.it, x.sc)).join('')}</ul>` : '<p class="news-empty">Nothing new in the last 90 minutes.</p>'}</div>
         <div class="news-col"><h3>Top today <span class="news-sub">${nVotes ? 'ranked by your votes' : 'vote to personalize'}</span></h3>
           ${top.length ? `<ul class="news-list">${top.map((x) => newsRow(x.it, x.sc)).join('')}</ul>` : '<p class="news-empty">No headlines in the last 24 hours.</p>'}</div>
       </div>` : '<p class="news-empty">Headlines appear after the next refresh from Finviz.</p>'}
@@ -744,7 +739,7 @@
         if (m) { const n = JSON.parse(m[1]); if (n.generated !== NEWS.generated) { NEWS = n; renderNews(); } }
       } catch (e) { /* offline or not deployed yet */ }
     }, 5 * 60000);
-    // Re-sort "breaking" as stories age out.
+    // Re-rank as stories age out of the last 24 hours.
     setInterval(renderNews, 60000);
   }
 

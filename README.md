@@ -13,9 +13,9 @@ and his April 2026 confirmation hearing, carry a violet `FED` tag and rule so th
 other modules are added. [METRICS.md](METRICS.md) lists each Fed metric and its data source.
 
 - **FED: Fed Watch.** Inflation, demand, labor, financial conditions, money.
-- **NEWS: News.** Breaking (last 90 minutes) and top headlines from the Finviz Elite news export
+- **NEWS: News.** The top 5 headlines of the last 24 hours from the Finviz Elite news export
   (`scripts/fetch-news.ps1` writes `data/news.js`). Each headline has ▲ (more like this) and ▼ (less like
-  this; hides it). Votes are kept only in your browser (localStorage), with export/import buttons to copy
+  this; hides it, and the next story takes its place). Press-release wires start lower in the ranking. Votes are kept only in your browser (localStorage), with export/import buttons to copy
   them to another device. A vote adds to or subtracts from the weight of the story's source, tickers and
   title words, and every headline is ranked by the weights it carries, so new headlines are ranked as they
   arrive. An open page checks for new headlines every 5 minutes.
