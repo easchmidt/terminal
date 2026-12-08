@@ -663,13 +663,30 @@
     const t = d.toLocaleTimeString('en-US', { timeZone: 'America/New_York', hour: 'numeric', minute: '2-digit' });
     return day(d) === day(now) ? t : `${d.toLocaleDateString('en-US', { timeZone: 'America/New_York', weekday: 'short' })} ${t}`;
   }
+  // Ticker chip with the day's % change (from the quotes fetched with the
+  // headlines); arrow plus sign so direction never rests on color alone.
+  const QUOTE_CHIPS = 2;
+  function quoteChip(t) {
+    const q = (NEWS.quotes || {})[t];
+    const href = `https://finviz.com/quote.ashx?t=${encodeURIComponent(t)}`;
+    if (!q || typeof q.c !== 'number') return `<a class="qchip" href="${href}" target="_blank" rel="noopener noreferrer" title="${esc(t)} on Finviz"><b>${esc(t)}</b></a>`;
+    const asOf = NEWS.quotesAt ? ` as of ${fmtNewsTime(NEWS.quotesAt)} ET` : '';
+    const dir = q.c > 0 ? 'up' : q.c < 0 ? 'down' : 'flat';
+    const icon = dir === 'up' ? '\u25B2' : dir === 'down' ? '\u25BC' : '\u25A0';
+    const pct = `${q.c > 0 ? '+' : ''}${q.c.toFixed(2)}%`;
+    const price = typeof q.p === 'number' ? ` at $${q.p.toFixed(2)}` : '';
+    return `<a class="qchip q-${dir}" href="${href}" target="_blank" rel="noopener noreferrer" title="${esc(t)} ${pct} today${price}${asOf}" aria-label="${esc(t)} ${dir} ${pct} today"><b>${esc(t)}</b><span class="qchg"><span aria-hidden="true">${icon}</span>${pct}</span></a>`;
+  }
   function newsRow(it, sc) {
     const my = prefs.votes[it.id] ? prefs.votes[it.id].v : 0;
+    const tks = it.tickers || [];
+    const chips = tks.slice(0, QUOTE_CHIPS), rest = tks.slice(QUOTE_CHIPS, 5);
     const ageMin = it.time ? (Date.now() - new Date(it.time)) / 60000 : Infinity;
     return `<li class="news-item${my < 0 ? ' is-hidden' : ''}">
       <span class="news-time">${esc(fmtNewsTime(it.time))}${ageMin < 30 ? ' <span class="news-new">NEW</span>' : ''}</span>
       <span class="news-main"><a href="${esc(it.url)}" target="_blank" rel="noopener noreferrer">${esc(it.title)}</a>
-        <span class="news-meta">${esc(it.source)}${(it.tickers || []).length ? ' · ' + it.tickers.slice(0, 5).map((t) => `<span class="news-tk">${esc(t)}</span>`).join(' ') : ''}${sc.s > 0 && sc.why ? ` · <span class="news-why">for you: ${esc(sc.why)}</span>` : ''}</span></span>
+        <span class="news-meta">${esc(it.source)}${rest.length ? ' · ' + rest.map((t) => `<span class="news-tk">${esc(t)}</span>`).join(' ') : ''}${sc.s > 0 && sc.why ? ` · <span class="news-why">for you: ${esc(sc.why)}</span>` : ''}</span></span>
+      <span class="news-quotes">${chips.map(quoteChip).join('')}</span>
       <span class="news-vote">
         <button type="button" class="vote up" data-id="${esc(it.id)}" data-v="1" aria-pressed="${my > 0}" aria-label="More like this" title="More like this">▲</button>
         <button type="button" class="vote down" data-id="${esc(it.id)}" data-v="-1" aria-pressed="${my < 0}" aria-label="Less like this (hides it)" title="Less like this (hides it)">▼</button>

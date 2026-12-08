@@ -106,9 +106,42 @@ foreach ($feed in @(@{ v = 1; kind = 'market' }, @{ v = 3; kind = 'stock' })) {
 if ($ok -eq 0) { Write-Warn 'No news feed could be read; news left as it is.'; return }
 
 $sorted = @($items | Sort-Object @{ Expression = { if ($_.time) { $_.time } else { '' } }; Descending = $true } | Select-Object -First 400)
+
+# Price and day % change for the tickers in the last 24 hours of headlines,
+# from the Finviz Elite screener export, 100 tickers per request.
+$quotes = [ordered]@{}
+$quotesAt = $null
+$recent = [DateTime]::UtcNow.AddHours(-24).ToString('yyyy-MM-ddTHH:mm:ssZ', $inv)
+$want = @($sorted | Where-Object { -not $_.time -or $_.time -ge $recent } | ForEach-Object { @($_.tickers) } | Where-Object { $_ } | Select-Object -Unique)
+for ($i = 0; $i -lt $want.Count; $i += 100) {
+  $batch = $want[$i..([Math]::Min($i + 99, $want.Count - 1))]
+  try {
+    $csv = (Get-Text "https://elite.finviz.com/export.ashx?v=111&t=$($batch -join ',')&auth=$token").TrimStart([char]0xFEFF)
+    if ($csv -match '^\s*<') { throw 'Got a web page instead of CSV' }
+    $rows = @($csv | ConvertFrom-Csv)
+    if (-not $rows.Count) { continue }
+    $names = @($rows[0].PSObject.Properties.Name)
+    $cT = Find-Column $names '^ticker$', 'ticker', 'symbol'
+    $cC = Find-Column $names '^change$', '^change %$', 'change'
+    $cP = Find-Column $names '^price$', 'price', 'last'
+    if (-not $cT -or -not $cC) { throw "Unrecognized columns: $($names -join ', ')" }
+    foreach ($r in $rows) {
+      $c = 0.0
+      if (-not [double]::TryParse(([string]$r.$cC) -replace '[%\s,]', '', [Globalization.NumberStyles]::Float, $inv, [ref]$c)) { continue }
+      $p = 0.0
+      $hasP = $cP -and [double]::TryParse(([string]$r.$cP) -replace '[\s,$]', '', [Globalization.NumberStyles]::Float, $inv, [ref]$p)
+      $quotes[([string]$r.$cT).Trim()] = [ordered]@{ c = [Math]::Round($c, 2); p = if ($hasP) { $p } else { $null } }
+    }
+    $quotesAt = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', $inv)
+  } catch { Write-Warn "Finviz quotes: $($_.Exception.Message)" }
+}
+if ($want.Count) { Write-Host "Finviz quotes: $($quotes.Count) of $($want.Count) tickers" }
+
 $payload = [ordered]@{
   generated = [DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ', $inv)
   columns = $columns
+  quotesAt = $quotesAt
+  quotes = $quotes
   items = $sorted
 }
 $json = $payload | ConvertTo-Json -Depth 5 -Compress
