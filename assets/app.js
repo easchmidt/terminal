@@ -626,13 +626,18 @@
     return f;
   }
   const FEATURE_WEIGHT = { src: 1.5, tk: 2, w: 1 };
+  // Company press-release wires start lower (contract awards, earnings dates)
+  // and stay out of Breaking unless your votes lift them above zero.
+  const PRESS_WIRE = /business ?wire|globe ?newswire|pr ?newswire|access ?wire|newmediawire|newsfile|presswire/i;
+  const PRESS_START = -3;
+  const isPress = (it) => PRESS_WIRE.test(it.source || '');
   function weights() {
     const w = {};
     for (const v of Object.values(prefs.votes)) for (const f of v.f) w[f] = (w[f] || 0) + v.v;
     return w;
   }
   function scoreOf(it, w) {
-    let s = 0, best = null, bestV = 0;
+    let s = isPress(it) ? PRESS_START : 0, best = null, bestV = 0;
     for (const f of features(it)) {
       const v = (w[f] || 0) * FEATURE_WEIGHT[f.split(':')[0]];
       s += v;
@@ -679,7 +684,7 @@
     const visible = (x) => showHidden || !((prefs.votes[x.it.id] || {}).v < 0 || x.sc.s <= -4);
     const hiddenCount = scored.filter((x) => !((x.it.id in prefs.votes && prefs.votes[x.it.id].v > 0)) && ((prefs.votes[x.it.id] || {}).v < 0 || x.sc.s <= -4)).length;
     const now = Date.now();
-    const breaking = scored.filter((x) => x.it.time && now - new Date(x.it.time) < BREAKING_MIN * 60000 && visible(x))
+    const breaking = scored.filter((x) => x.it.time && now - new Date(x.it.time) < BREAKING_MIN * 60000 && visible(x) && !(isPress(x.it) && x.sc.s <= 0))
       .sort((a, b) => new Date(b.it.time) - new Date(a.it.time)).slice(0, 8);
     const shown = new Set(breaking.map((x) => x.it.id));
     const top = scored.filter((x) => !shown.has(x.it.id) && visible(x) && (!x.it.time || now - new Date(x.it.time) < 24 * 3600000))
@@ -691,7 +696,7 @@
         <p>Breaking and top headlines from Finviz, ranked for you. ▲ boosts stories like it; ▼ hides it and stories like it. ${gen ? '· ' + gen : ''}</p></header>
       ${items.length ? `
       <div class="news-cols">
-        <div class="news-col"><h3>Breaking <span class="news-sub">last ${BREAKING_MIN} min</span></h3>
+        <div class="news-col"><h3>Breaking <span class="news-sub">last ${BREAKING_MIN} min · press releases left out</span></h3>
           ${breaking.length ? `<ul class="news-list">${breaking.map((x) => newsRow(x.it, x.sc)).join('')}</ul>` : '<p class="news-empty">Nothing new in the last 90 minutes.</p>'}</div>
         <div class="news-col"><h3>Top today <span class="news-sub">${nVotes ? 'ranked by your votes' : 'vote to personalize'}</span></h3>
           ${top.length ? `<ul class="news-list">${top.map((x) => newsRow(x.it, x.sc)).join('')}</ul>` : '<p class="news-empty">No headlines in the last 24 hours.</p>'}</div>
