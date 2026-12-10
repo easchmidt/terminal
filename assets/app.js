@@ -227,6 +227,39 @@
     },
   ];
 
+  // ------------------------------------------------------------------ source links
+  // Every number links to where it comes from, for a deep dive or to check it.
+  // FRED series open their FRED page; the two series not on FRED open their
+  // publisher's source (the exact file fetch-data.ps1 reads, for the BEA one).
+  const NON_FRED = {
+    BREADTH_12M: { label: 'BEA Table 2.4.4U', url: 'https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx', title: 'BEA underlying detail, Section 2 (xlsx): the PCE price indexes the breadth share is calculated from' },
+    BREADTH_6M: { label: 'BEA Table 2.4.4U', url: 'https://apps.bea.gov/national/Release/XLS/Underlying/Section2All_xls.xlsx', title: 'BEA underlying detail, Section 2 (xlsx): the PCE price indexes the breadth share is calculated from' },
+    MEDPCE_CLE: { label: 'Cleveland Fed median PCE', url: 'https://www.clevelandfed.org/indicators-and-data/median-pce-inflation', title: 'Cleveland Fed median PCE inflation' },
+  };
+  function sourceOf(id) {
+    return NON_FRED[id] || { label: id, url: `https://fred.stlouisfed.org/series/${encodeURIComponent(id)}`, title: `${id} on FRED` };
+  }
+  const extLink = (src) => `<a class="src-link" href="${esc(src.url)}" target="_blank" rel="noopener noreferrer" title="${esc(src.title || src.label)}">${esc(src.label)}<span aria-hidden="true">↗</span></a>`;
+  // Unique sources for a list of series ids (both breadth series share one file).
+  function sourceLinks(ids) {
+    const seen = new Set(), out = [];
+    for (const id of ids) { const src = sourceOf(id); if (!seen.has(src.url)) { seen.add(src.url); out.push(src); } }
+    return out;
+  }
+  // A panel's source line with its series ids turned into links; ids the text
+  // doesn't name are added at the end.
+  function panelSourceHtml(panel) {
+    let html = panel.source || '', extra = [];
+    for (const src of sourceLinks(panel.ids || [])) {
+      const id = Object.keys(NON_FRED).find((k) => NON_FRED[k] === src) || src.label;
+      const rx = new RegExp(`\\b${id}\\b`);
+      if (!NON_FRED[id] && rx.test(html)) html = html.replace(rx, extLink(src));
+      else extra.push(extLink(src));
+    }
+    if ((panel.ids || []).includes('DFEDTARU') && DATA.fomc && DATA.fomc.url) extra.push(extLink({ label: 'FOMC statement', url: DATA.fomc.url, title: `Fed statement of ${DATA.fomc.date}` }));
+    return `Source: ${html}${extra.length ? ` · ${extra.join(' ')}` : ''}`;
+  }
+
   // ------------------------------------------------------------------ tiles
   // "Raised Dec 9 FOMC · in effect Dec 10" for the latest decision (read from
   // the Fed's statement, ahead of FRED); otherwise the date of the last reading.
@@ -247,14 +280,15 @@
     const mtg = last(raw('MORTGAGE30US')), t10 = last(raw('DGS10'));
     // fed: true marks the Fed-focus readings (FED tag)
     const tiles = [
-      { fed: true, label: 'Fed funds target range', value: lo && hi ? `${lo.v.toFixed(2)}–${hi.v.toFixed(2)}%` : '–', sub: fedRangeNote(hi) },
-      { fed: true, label: 'PCE inflation, 12-month', status: goalStatus(pce && pce.v, GOAL_2), value: fmtVal(pce && pce.v, '%'), sub: pce ? `${fmtDate(pce.d, 'M')}${releasedNote('PCEPI')} · Jackson Hole: 3.7% · Target 2%` : '' },
-      { fed: true, label: 'Core PCE, 12-month', status: goalStatus(core && core.v, GOAL_2), value: fmtVal(core && core.v, '%'), sub: core ? `${fmtDate(core.d, 'M')}${releasedNote('PCEPILFE')}` : '' },
-      { fed: true, label: 'PCE components above 3%', status: goalStatus(br && br.v, GOAL_BREADTH), value: fmtVal(br && br.v, '%', 0), sub: br ? `${fmtDate(br.d, 'M')}${releasedNote('BREADTH_12M')} · Jackson Hole: 54%` : '' },
-      { fed: true, label: 'Unemployment rate', value: fmtVal(ur && ur.v, '%'), sub: ur ? `${fmtDate(ur.d, 'M')}${releasedNote('UNRATE')} · Jackson Hole: 4.1%` : '' },
-      { label: '30-year mortgage rate', value: fmtVal(mtg && mtg.v, '%', 2), sub: mtg ? `Week of ${fmtDate(mtg.d, 'W')}${t10 ? ` · 10-year Treasury: ${t10.v.toFixed(2)}%` : ''}` : '' },
+      { fed: true, label: 'Fed funds target range', value: lo && hi ? `${lo.v.toFixed(2)}–${hi.v.toFixed(2)}%` : '–', sub: fedRangeNote(hi),
+        src: [...(DATA.fomc && DATA.fomc.url ? [{ label: 'FOMC statement', url: DATA.fomc.url, title: `Fed statement of ${DATA.fomc.date}` }] : []), ...sourceLinks(['DFEDTARL', 'DFEDTARU'])] },
+      { fed: true, label: 'PCE inflation, 12-month', status: goalStatus(pce && pce.v, GOAL_2), value: fmtVal(pce && pce.v, '%'), sub: pce ? `${fmtDate(pce.d, 'M')}${releasedNote('PCEPI')} · Jackson Hole: 3.7% · Target 2%` : '', src: sourceLinks(['PCEPI']) },
+      { fed: true, label: 'Core PCE, 12-month', status: goalStatus(core && core.v, GOAL_2), value: fmtVal(core && core.v, '%'), sub: core ? `${fmtDate(core.d, 'M')}${releasedNote('PCEPILFE')}` : '', src: sourceLinks(['PCEPILFE']) },
+      { fed: true, label: 'PCE components above 3%', status: goalStatus(br && br.v, GOAL_BREADTH), value: fmtVal(br && br.v, '%', 0), sub: br ? `${fmtDate(br.d, 'M')}${releasedNote('BREADTH_12M')} · Jackson Hole: 54%` : '', src: sourceLinks(['BREADTH_12M']) },
+      { fed: true, label: 'Unemployment rate', value: fmtVal(ur && ur.v, '%'), sub: ur ? `${fmtDate(ur.d, 'M')}${releasedNote('UNRATE')} · Jackson Hole: 4.1%` : '', src: sourceLinks(['UNRATE']) },
+      { label: '30-year mortgage rate', value: fmtVal(mtg && mtg.v, '%', 2), sub: mtg ? `Week of ${fmtDate(mtg.d, 'W')}${t10 ? ` · 10-year Treasury: ${t10.v.toFixed(2)}%` : ''}` : '', src: sourceLinks(['MORTGAGE30US', 'DGS10']) },
     ];
-    el.innerHTML = tiles.map((t) => `<div class="tile${t.fed ? ' is-fed' : ''}${t.status ? `" data-status="${t.status.level}` : ''}"><p class="tile-label">${t.fed ? FED_TAG : ''}${t.label}</p><p class="tile-value">${t.value}</p>${t.status ? t.status.html : ''}<p class="tile-sub">${t.sub}</p></div>`).join('');
+    el.innerHTML = tiles.map((t) => `<div class="tile${t.fed ? ' is-fed' : ''}${t.status ? `" data-status="${t.status.level}` : ''}"><p class="tile-label">${t.fed ? FED_TAG : ''}${t.label}</p><p class="tile-value">${t.value}</p>${t.status ? t.status.html : ''}<p class="tile-sub">${t.sub}</p>${t.src && t.src.length ? `<p class="tile-src">${t.src.map(extLink).join(' ')}</p>` : ''}</div>`).join('');
   }
 
   // ------------------------------------------------------------------ release calendar
@@ -352,6 +386,7 @@
     return d > 0 ? { label: '▲ Above', cls: 'rd-above' } : { label: '▼ Below', cls: 'rd-below' };
   }
 
+  const FINVIZ_CAL = 'https://finviz.com/calendar/economic';
   function renderReadings() {
     const host = document.getElementById('readings');
     const rows = DATA.readings || [];
@@ -366,7 +401,7 @@
       const s = surprise(r);
       return `<tr${i >= SHOW ? ' class="rd-more" hidden' : ''}>
         <td class="cal-date"><span class="cal-day">${fmtDay(r.date)}</span><span class="cal-in">${fmtTime(r.time)}</span></td>
-        <td><span class="rd-event">${esc(r.event)}</span>${r.period ? `<span class="rd-period">${esc(r.period)}</span>` : ''}</td>
+        <td><a class="rd-event" href="${FINVIZ_CAL}" target="_blank" rel="noopener noreferrer" title="Finviz economic calendar">${esc(r.event)}</a>${r.period ? `<span class="rd-period">${esc(r.period)}</span>` : ''}</td>
         <td class="num rd-actual">${esc(r.actual)}</td>
         <td class="num">${r.expected ? esc(r.expected) : '–'}</td>
         <td class="num">${r.prior ? esc(r.prior) : '–'}</td>
@@ -374,7 +409,7 @@
     };
     host.innerHTML = `
       <h2>Recent high-impact readings</h2>
-      <p class="section-note">The latest U.S. releases rated high impact, with the consensus forecast and the prior reading. Source: Finviz economic calendar.</p>
+      <p class="section-note">The latest U.S. releases rated high impact, with the consensus forecast and the prior reading. Source: <a class="src-link" href="${FINVIZ_CAL}" target="_blank" rel="noopener noreferrer">Finviz economic calendar<span aria-hidden="true">↗</span></a>.</p>
       <div class="cal-wrap"><table class="cal rd">
         <thead><tr><th>Released</th><th>Release</th><th class="num">Actual</th><th class="num">Expected</th><th class="num">Prior</th><th>vs. expected</th></tr></thead>
         <tbody>${rows.map(rowHtml).join('')}</tbody>
@@ -437,7 +472,7 @@
       ${panel.speech ? `<p class="speech">${panel.speech}</p>` : ''}
       ${all.length > 1 ? `<ul class="legend">${all.map((s) => `<li><span class="swatch" style="background:var(${s.color})"></span>${s.label}</li>`).join('')}</ul>` : ''}
       <div class="chart" tabindex="0" role="img" aria-label="${panel.title} chart. Use left and right arrow keys to read values."></div>
-      <div class="card-foot"><details class="table-view"><summary>Data table</summary><div class="table-wrap"></div></details><span>${panel.source}</span></div>`;
+      <div class="card-foot"><details class="table-view"><summary>Data table</summary><div class="table-wrap"></div></details><span class="card-src">${panelSourceHtml(panel)}</span></div>`;
     container.appendChild(card);
     const chart = { panel, all, unit, digits, root: card.querySelector('.chart'), tableWrap: card.querySelector('.table-wrap'), hoverIdx: null };
     charts.push(chart);
