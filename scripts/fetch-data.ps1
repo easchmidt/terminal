@@ -133,6 +133,50 @@ foreach ($id in $fred.Keys) {
   }
 }
 
+# ---------------------------------------------------------------- latest FOMC decision
+# FRED posts the target range only once the new range is in effect (the day
+# after a decision) and a day behind, so read the decision straight from the
+# Fed's latest FOMC statement and add it when FRED doesn't have it yet.
+function ConvertFrom-FedFraction([string]$s) {
+  # "4", "4-1/4", "3-3/4", "1/4"
+  if ($s -match '^(\d+)(?:-(\d)/(\d))?$') { $v = [double]$Matches[1]; if ($Matches[2]) { $v += [double]$Matches[2] / [double]$Matches[3] }; return $v }
+  if ($s -match '^(\d)/(\d)$') { return [double]$Matches[1] / [double]$Matches[2] }
+  throw "Unreadable rate '$s'"
+}
+$fomcDecision = $null
+try {
+  $feed = Get-Text 'https://www.federalreserve.gov/feeds/press_monetary.xml'
+  $link = $null
+  foreach ($m in [regex]::Matches($feed, '<item>(.*?)</item>', 'Singleline')) {
+    if ($m.Groups[1].Value -match '<title>[^<]*FOMC statement[^<]*</title>' -and $m.Groups[1].Value -match '(https://www\.federalreserve\.gov/newsevents/pressreleases/monetary(\d{8})a\.htm)') {
+      $link = $Matches[1]; $ymd = $Matches[2]; break
+    }
+  }
+  if (-not $link) { throw 'No FOMC statement in the Fed press feed' }
+  # Strip tags first: a -replace inside a method call would split on its comma.
+  $plain = ((Get-Text $link) -replace '<[^>]+>', ' ') -replace '\s+', ' '
+  $text = [Net.WebUtility]::HtmlDecode($plain)
+  $rx = 'decided to (raise|lower|maintain|reduce|increase)[^.]*?target range for the federal funds rate[^.]*?(?:to|at) ([\d/\-]+) to ([\d/\-]+) percent'
+  if ($text -notmatch $rx) { throw "No target-range sentence in $link" }
+  $verb = $Matches[1]; $lo = ConvertFrom-FedFraction $Matches[2]; $hi = ConvertFrom-FedFraction $Matches[3]
+  $decided = [datetime]::ParseExact($ymd, 'yyyyMMdd', $inv)
+  $effective = $decided.AddDays(1).ToString('yyyy-MM-dd')
+  $action = switch -regex ($verb) { 'raise|increase' { 'raised' } 'lower|reduce' { 'cut' } default { 'held' } }
+  $fomcDecision = [ordered]@{ date = $decided.ToString('yyyy-MM-dd'); effective = $effective; action = $action; lo = $lo; hi = $hi; url = $link }
+  foreach ($pair in @(@('DFEDTARL', $lo), @('DFEDTARU', $hi))) {
+    $s = $series[$pair[0]]
+    $lastD = [string]$s[$s.Count - 1][0]
+    if ($effective -gt $lastD) {
+      $s.Add([object[]]@($effective, [double]$pair[1]))
+      Write-Host "$($pair[0]): added $effective = $($pair[1]) from the FOMC statement (FRED ends $lastD)"
+    }
+  }
+  Write-Host "Latest FOMC statement: $($fomcDecision.date) $action, $lo-$hi%"
+} catch {
+  $msg = $_.Exception.Message
+  if ($env:GITHUB_ACTIONS) { Write-Host "::warning title=fomc-statement::$msg" } else { Write-Warning "FOMC statement skipped: $msg" }
+}
+
 # ---------------------------------------------------------------- Cleveland Fed median PCE
 Write-Host 'Cleveland Fed median PCE'
 $med = New-Object System.Collections.Generic.List[object]
@@ -379,6 +423,7 @@ $payload = [ordered]@{
   calendar  = $calendar
   readings  = $readings
   updated   = $updated
+  fomc      = $fomcDecision
   series    = $series
 }
 $json = $payload | ConvertTo-Json -Depth 6 -Compress

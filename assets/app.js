@@ -228,6 +228,17 @@
   ];
 
   // ------------------------------------------------------------------ tiles
+  // "Raised Dec 9 FOMC · in effect Dec 10" for the latest decision (read from
+  // the Fed's statement, ahead of FRED); otherwise the date of the last reading.
+  function fedRangeNote(hi) {
+    if (!hi) return '';
+    const f = DATA.fomc;
+    if (f && f.date && hi.d >= f.date) {
+      const verb = { raised: 'Raised', cut: 'Cut', held: 'Held' }[f.action] || 'Set';
+      return `${verb} at ${fmtDate(f.date, 'D').replace(/, \d{4}$/, '')} FOMC · in effect ${fmtDate(f.effective, 'D')}`;
+    }
+    return `As of ${fmtDate(hi.d, 'D')}`;
+  }
   function renderTiles() {
     const el = document.getElementById('tiles');
     const lo = last(raw('DFEDTARL')), hi = last(raw('DFEDTARU'));
@@ -236,7 +247,7 @@
     const mtg = last(raw('MORTGAGE30US')), t10 = last(raw('DGS10'));
     // fed: true marks the Fed-focus readings (FED tag)
     const tiles = [
-      { fed: true, label: 'Fed funds target range', value: lo && hi ? `${lo.v.toFixed(2)}–${hi.v.toFixed(2)}%` : '–', sub: hi ? `As of ${fmtDate(hi.d, 'D')}` : '' },
+      { fed: true, label: 'Fed funds target range', value: lo && hi ? `${lo.v.toFixed(2)}–${hi.v.toFixed(2)}%` : '–', sub: fedRangeNote(hi) },
       { fed: true, label: 'PCE inflation, 12-month', status: goalStatus(pce && pce.v, GOAL_2), value: fmtVal(pce && pce.v, '%'), sub: pce ? `${fmtDate(pce.d, 'M')}${releasedNote('PCEPI')} · Jackson Hole: 3.7% · Target 2%` : '' },
       { fed: true, label: 'Core PCE, 12-month', status: goalStatus(core && core.v, GOAL_2), value: fmtVal(core && core.v, '%'), sub: core ? `${fmtDate(core.d, 'M')}${releasedNote('PCEPILFE')}` : '' },
       { fed: true, label: 'PCE components above 3%', status: goalStatus(br && br.v, GOAL_BREADTH), value: fmtVal(br && br.v, '%', 0), sub: br ? `${fmtDate(br.d, 'M')}${releasedNote('BREADTH_12M')} · Jackson Hole: 54%` : '' },
