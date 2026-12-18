@@ -13,7 +13,15 @@ and his April 2026 confirmation hearing, carry a violet `FED` tag and rule so th
 other modules are added. [METRICS.md](METRICS.md) lists each Fed metric and its data source.
 
 - **FED: Fed Watch.** Inflation, demand, labor, financial conditions, money.
-- Not Fed-focus items (no tag): 30-year mortgage rate, recent high-impact readings, release calendar.
+- **Fear & Greed.** Terminal's own market-sentiment gauge, modeled on CNN's Fear & Greed Index (CNN's data
+  feed blocks automated access, and CNN doesn't publish its formulas, so the numbers won't match CNN's
+  exactly). Seven categories, each scored 0 (extreme fear) to 100 (extreme greed), and an overall score that
+  is their average. `scripts/sentiment.ps1` computes them; the header of that file lists each measure.
+  Momentum, volatility, safe-haven demand, junk-bond demand (FRED) and put/call (Cboe) are ranked against
+  the past year; stock price strength and breadth (Finviz Elite screener counts) are shares used as is. A
+  category that fails keeps its last reading, marked with its date. The overall score's history builds up
+  in `data.js` for the previous-close, 1-week, 1-month and 1-year comparisons.
+- Not Fed-focus items (no tag): Fear & Greed, 30-year mortgage rate, recent high-impact readings, release calendar.
 
 To add a module: add an entry to `MODULES`, add its sections with `module: '<id>'`, add any new FRED
 series to the `$fred` map in `scripts/fetch-data.ps1`, and add a link to the module nav in `index.html`.
@@ -29,6 +37,7 @@ off-target callout: green within the near band, amber beyond it, red past the fa
   - BEA's detailed PCE price table, used to compute the "breadth" metric: the share of PCE components with inflation above 3%
   - FRED's release calendar, for the "Upcoming data releases" table and each chart's next-update date (needs the API key; a local run without one keeps the calendar already in `data.js`)
   - The Finviz Elite economic calendar export, for the "Recent high-impact readings" table (actual, expected and prior values). Needs a Finviz Elite API token; without one the readings already in `data.js` are kept, and the table stays hidden if there are none
+  - For the Fear & Greed gauge: FRED daily series (SP500, VIXCLS, DGS10, BAMLH0A0HYM2, BAMLC0A0CM), Cboe's daily options statistics (total put/call ratio; the first run backfills a year, about 2 minutes) and Finviz Elite screener counts (52-week highs and lows, stocks above their 50-day average)
 - `.github/workflows/deploy.yml` runs that script every day at 14:15 UTC (9:15 AM ET in winter,
   10:15 AM in summer; GitHub can start scheduled runs late), on every push to `main` and on
   demand. It then publishes the site to GitHub Pages. Each run starts from the data the live

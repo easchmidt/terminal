@@ -7,6 +7,8 @@
     - Cleveland Fed median PCE history CSV
     - BEA NIPA underlying detail workbook (Table 2.4.4U, monthly) for the
       "breadth" metric: share of PCE components with inflation above 3%.
+    - Cboe daily options statistics and Finviz Elite screener counts for the
+      Fear & Greed gauge (scripts/sentiment.ps1)
 
   Runs on Windows PowerShell 5.1 and PowerShell 7 (GitHub Actions ubuntu runners).
 #>
@@ -107,12 +109,13 @@ function Get-FredObs([string]$id) {
 }
 
 $series = [ordered]@{}
+$daily = @{}               # daily observations of the 'D' series, for the Fear & Greed gauge
 $updated = [ordered]@{}   # series id -> 'yyyy-MM-dd' its latest reading was published
 Write-Host ('FRED source: ' + $(if ($FredKey) { 'API' } else { 'graph CSV' }))
 foreach ($id in $fred.Keys) {
   Write-Host "FRED $id"
   $obs = Get-FredObs $id
-  if ($fred[$id] -eq 'D') { $obs = Compress-Weekly $obs }
+  if ($fred[$id] -eq 'D') { $daily[$id] = $obs; $obs = Compress-Weekly $obs }
   # Rebuild as plain arrays without the pipeline: PowerShell 5.1 wraps piped
   # arrays in PSObjects, which ConvertTo-Json renders as {value,Count}.
   $clean = New-Object System.Collections.Generic.List[object]
@@ -416,6 +419,23 @@ if ($null -eq $readings) {
   if ($old -and $old.readings) { $readings = $old.readings; Write-Host 'High-impact readings: kept from previous data.js' }
 }
 
+# ---------------------------------------------------------------- Fear & Greed gauge
+# Terminal's own sentiment gauge (see scripts/sentiment.ps1). If it can't be
+# built, the gauge already in data.js is kept.
+. (Join-Path $PSScriptRoot 'sentiment.ps1')
+$sentiment = $null
+try {
+  Write-Host 'FRED SP500 (sentiment)'
+  $daily['SP500'] = Get-FredObs 'SP500'
+  $prevData = Get-PrevData
+  $sentiment = Get-Sentiment $daily $(if ($prevData) { $prevData.sentiment } else { $null }) $FinvizToken
+} catch {
+  $msg = $_.Exception.Message
+  if ($env:GITHUB_ACTIONS) { Write-Host "::warning title=sentiment::$msg" } else { Write-Warning "Sentiment skipped: $msg" }
+  $prevData = Get-PrevData
+  if ($prevData -and $prevData.sentiment) { $sentiment = $prevData.sentiment; Write-Host 'Sentiment: kept from previous data.js' }
+}
+
 # ---------------------------------------------------------------- write
 $payload = [ordered]@{
   generated = (Get-Date).ToUniversalTime().ToString('yyyy-MM-ddTHH:mm:ssZ')
@@ -424,6 +444,7 @@ $payload = [ordered]@{
   readings  = $readings
   updated   = $updated
   fomc      = $fomcDecision
+  sentiment = $sentiment
   series    = $series
 }
 $json = $payload | ConvertTo-Json -Depth 6 -Compress

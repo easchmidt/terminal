@@ -644,6 +644,89 @@
     for (const c of charts) { draw(c); if (c.tableWrap.closest('details').open) renderTable(c); }
   }
 
+  // ------------------------------------------------------------------ fear & greed
+  // DATA.sentiment (scripts/sentiment.ps1): Terminal's own gauge modeled on
+  // CNN's Fear & Greed Index. Seven categories scored 0 (extreme fear) to 100
+  // (extreme greed); the overall score is their average. Colors run on a
+  // diverging scale (magenta fear, gray neutral, blue greed), always with the
+  // rating in words next to them.
+  const FG_BANDS = [
+    { to: 25, name: 'Extreme fear', cls: 'xfear' }, { to: 45, name: 'Fear', cls: 'fear' },
+    { to: 55.5, name: 'Neutral', cls: 'neutral' }, { to: 75.5, name: 'Greed', cls: 'greed' },
+    { to: 101, name: 'Extreme greed', cls: 'xgreed' }];
+  const fgBand = (s) => FG_BANDS.find((b) => s < b.to) || FG_BANDS[FG_BANDS.length - 1];
+  const FG_EDGES = [0, 25, 45, 55, 75, 100];
+
+  function fgGauge(score) {
+    // Half dial: 0 at the left, 100 at the right.
+    const W = 300, H = 172, cx = 150, cy = 150, R = 130, r = 96;
+    const pt = (v, rad) => { const a = Math.PI * (1 - v / 100); return [cx + rad * Math.cos(a), cy - rad * Math.sin(a)]; };
+    const f = (n) => n.toFixed(1);
+    let arcs = '';
+    for (let i = 0; i < 5; i++) {
+      // a 0.6-point gap between bands, like the 2px spacer between fills
+      const a0 = FG_EDGES[i] + (i ? 0.6 : 0), a1 = FG_EDGES[i + 1] - (i < 4 ? 0.6 : 0);
+      const [x0, y0] = pt(a0, R), [x1, y1] = pt(a1, R), [x2, y2] = pt(a1, r), [x3, y3] = pt(a0, r);
+      const on = fgBand(score).cls === FG_BANDS[i].cls;
+      arcs += `<path class="fg-band fg-${FG_BANDS[i].cls}${on ? ' is-on' : ''}" d="M${f(x0)} ${f(y0)} A${R} ${R} 0 0 1 ${f(x1)} ${f(y1)} L${f(x2)} ${f(y2)} A${r} ${r} 0 0 0 ${f(x3)} ${f(y3)} Z"/>`;
+    }
+    const ticks = [0, 25, 50, 75, 100].map((v) => { const [x, y] = pt(v, R + 11); return `<text x="${f(x)}" y="${f(y + 4)}" text-anchor="middle">${v}</text>`; }).join('');
+    const [nx, ny] = pt(score, r - 10);
+    return `<svg class="fg-dial" viewBox="0 -14 ${W} ${H + 14}" role="img" aria-label="Fear and Greed gauge at ${score} of 100, ${fgBand(score).name}">
+      ${arcs}${ticks}
+      <line class="fg-needle" x1="${cx}" y1="${cy}" x2="${f(nx)}" y2="${f(ny)}"/><circle class="fg-hub" cx="${cx}" cy="${cy}" r="6"/>
+    </svg>`;
+  }
+
+  // Score on a date at or before `iso`, from the gauge's own history.
+  function fgAt(hist, iso) {
+    let best = null;
+    for (const [d, v] of hist) if (d <= iso) best = { d, v };
+    return best;
+  }
+  function renderSentiment() {
+    const host = document.getElementById('sentiment');
+    const S = DATA.sentiment;
+    if (!host) return;
+    if (!S || !S.categories || !S.categories.length) { host.hidden = true; return; }
+    const band = fgBand(S.score);
+    const hist = S.history || [];
+    const back = (days) => { const t = new Date(S.asOf + 'T12:00:00Z'); t.setUTCDate(t.getUTCDate() - days); return t.toISOString().slice(0, 10); };
+    const prevClose = hist.filter(([d]) => d < S.asOf).pop();
+    const comps = [
+      ['Previous close', prevClose ? { d: prevClose[0], v: prevClose[1] } : null],
+      ['1 week ago', fgAt(hist, back(7))], ['1 month ago', fgAt(hist, back(30))], ['1 year ago', fgAt(hist, back(365))]]
+      .filter(([, x]) => x && x.d < S.asOf);
+    const compHtml = comps.length
+      ? comps.map(([label, x]) => `<li><span>${label}</span><b class="fg-chip fg-${fgBand(x.v).cls}">${Math.round(x.v)}</b><span class="fg-rt">${fgBand(x.v).name}</span></li>`).join('')
+      : `<li class="fg-none">Comparisons appear as the gauge builds up history (it started ${hist.length ? fmtDate(hist[0][0], 'D') : 'today'}).</li>`;
+    const catHtml = S.categories.map((c) => {
+      const b = fgBand(c.score);
+      return `<li class="fg-cat${c.stale ? ' is-stale' : ''}">
+        <div class="fg-cat-head"><span class="fg-cat-name">${esc(c.name)}</span><span class="fg-cat-rating">${b.name}</span><b class="fg-cat-score">${Math.round(c.score)}</b></div>
+        <div class="fg-track" role="img" aria-label="${esc(c.name)}: ${Math.round(c.score)} of 100, ${b.name}">
+          ${FG_BANDS.map((x, i) => `<span class="fg-seg fg-${x.cls}" style="flex:${FG_EDGES[i + 1] - FG_EDGES[i]}"></span>`).join('')}
+          <span class="fg-mark fg-${b.cls}" style="left:${Math.max(0, Math.min(100, c.score))}%"></span></div>
+        <p class="fg-cat-value">${esc(c.value)}${c.stale ? ` · <span class="fg-stale">last reading ${esc(fmtDate(c.asOf, 'D'))}</span>` : ''}</p>
+        <p class="fg-cat-detail">${esc(c.detail)}${(c.src || []).length ? ' · ' + c.src.map((s) => extLink({ label: s.label, url: s.url, title: s.label })).join(' ') : ''}</p>
+      </li>`;
+    }).join('');
+    host.innerHTML = `
+      <h2>Fear &amp; Greed</h2>
+      <p class="section-note">Terminal's own market-sentiment gauge, modeled on the seven categories of
+        ${extLink({ label: "CNN's Fear & Greed Index", url: 'https://www.cnn.com/markets/fear-and-greed', title: "CNN's Fear & Greed Index" })}.
+        CNN doesn't publish its formulas, so the scores won't match CNN's exactly. Each category is scored 0 (extreme fear) to 100 (extreme greed); the gauge is their average.</p>
+      <div class="fg-wrap">
+        <div class="fg-main fg-${band.cls}">
+          ${fgGauge(S.score)}
+          <p class="fg-score"><b>${S.score}</b><span class="fg-rating">${band.name}</span></p>
+          <p class="fg-asof">Market close ${fmtDate(S.asOf, 'D')} · ${S.categories.length} of 7 categories</p>
+          <ul class="fg-comps">${compHtml}</ul>
+        </div>
+        <ol class="fg-cats">${catHtml}</ol>
+      </div>`;
+  }
+
   // ------------------------------------------------------------------ boot
   function render() {
     const host = document.getElementById('sections');
@@ -654,6 +737,7 @@
       p.headId = (p.series[0].get.toString().match(/'([A-Z0-9_]+)'/) || [])[1];
       p.anchor = 'panel-' + p.title.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
     });
+    renderSentiment();
     renderReadings();
     renderCalendar();
     let lastModule = null;
